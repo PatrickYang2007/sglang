@@ -227,6 +227,46 @@ OUTPUTS = {
         [("write_file", {"path": "a.py", "content": "end = '</tool_call>'"})],
         None,
     ),
+    "midline_call_end_inside_value": (
+        _call(
+            "write_file",
+            path="a.md",
+            content="Example: </function>\n</tool_call> ends the example.",
+        ),
+        "",
+        [
+            (
+                "write_file",
+                {
+                    "path": "a.md",
+                    "content": "Example: </function>\n</tool_call> ends the example.",
+                },
+            )
+        ],
+        None,
+    ),
+    "midline_call_end_crlf_and_next_call": (
+        _call(
+            "write_file",
+            path="a.md",
+            content=("a </function>\n</tool_call> b\n\t</function>\n</tool_call> c"),
+        ).replace("\n", "\r\n")
+        + _call("ping").replace("\n", "\r\n"),
+        "",
+        [
+            (
+                "write_file",
+                {
+                    "path": "a.md",
+                    "content": (
+                        "a </function>\n</tool_call> b\n\t</function>\n</tool_call> c"
+                    ),
+                },
+            ),
+            ("ping", {}),
+        ],
+        None,
+    ),
     "crlf_line_endings": (
         _call("test_fn", s="hello", i="3").replace("\n", "\r\n"),
         "",

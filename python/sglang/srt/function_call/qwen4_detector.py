@@ -849,6 +849,26 @@ class _CallScanner:
                 return size
         return 0
 
+    def _body_starts_line(self) -> bool:
+        for part in reversed(self._parts):
+            if part:
+                return part.endswith("\n")
+        return True
+
+    def _find_call_end(self, data: str, pos: int) -> Optional[re.Match[str]]:
+        search_pos = pos
+        while True:
+            match = _CALL_END_RE.search(data, search_pos)
+            if match is None:
+                return None
+            if (
+                data[match.start() - 1] == "\n"
+                if match.start() > 0
+                else self._body_starts_line()
+            ):
+                return match
+            search_pos = match.end()
+
     def feed(self, text: str) -> list[Union[str, _Block]]:
         events: list[Union[str, _Block]] = []
         data = self._held + text
@@ -888,11 +908,12 @@ class _CallScanner:
                 self._name_line = "".join(self._parts)
                 self._parts = []
                 pos = newline + 1
-            call_end = _CALL_END_RE.search(data, pos)
+            call_end = self._find_call_end(data, pos)
             if call_end is None:
                 # The end of the body may be the start of the closing lines.
                 settled = max(pos, len(data) - _CALL_END_OVERLAP)
-                self._parts.append(data[pos:settled])
+                if settled > pos:
+                    self._parts.append(data[pos:settled])
                 self._held = data[settled:]
                 return events
             self._parts.append(data[pos : call_end.start()])
