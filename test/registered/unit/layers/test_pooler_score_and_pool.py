@@ -136,6 +136,47 @@ class TestScoreAndPool(CustomTestCase):
         torch.testing.assert_close(scores[0], hidden[2])
         torch.testing.assert_close(scores[1], hidden[5])
 
+    def test_normalize_returns_unit_length_fp32_for_half_precision(self):
+        """Half-precision pooled embeddings normalize in fp32 and keep unit length."""
+        torch.manual_seed(0)
+        hidden = torch.randn(1000, 1024)
+        pooler = Pooler(pooling_type=PoolingType.LAST, normalize=True)
+
+        fb = _make_forward_batch(extend_seq_lens=[1] * 1000)
+        for dtype, expected_dtype in (
+            (torch.bfloat16, torch.float32),
+            (torch.float16, torch.float32),
+            (torch.float32, torch.float32),
+            (torch.float64, torch.float64),
+        ):
+            with self.subTest(path="tensor", dtype=dtype):
+                out = pooler(hidden.to(dtype), fb).embeddings
+                self.assertEqual(out.dtype, expected_dtype)
+                norms = out.norm(dim=-1)
+                torch.testing.assert_close(
+                    norms, torch.ones_like(norms), atol=1e-5, rtol=0
+                )
+
+        fb_mixed = _make_forward_batch(extend_seq_lens=[1] * 1000)
+        fb_mixed.dimensions = [512 if i % 2 == 0 else 256 for i in range(1000)]
+        for dtype in (torch.bfloat16, torch.float16):
+            with self.subTest(path="list", dtype=dtype):
+                out_list = pooler(hidden.to(dtype), fb_mixed).embeddings
+                self.assertIsInstance(out_list, list)
+                for row in out_list:
+                    self.assertEqual(row.dtype, torch.float32)
+                norms = torch.stack([row.norm(dim=-1) for row in out_list])
+                torch.testing.assert_close(
+                    norms, torch.ones_like(norms), atol=1e-5, rtol=0
+                )
+
+        raw_pooler = Pooler(pooling_type=PoolingType.LAST, normalize=False)
+        for dtype in (torch.bfloat16, torch.float16):
+            with self.subTest(path="unnormalized", dtype=dtype):
+                self.assertEqual(
+                    raw_pooler(hidden.to(dtype), fb).embeddings.dtype, dtype
+                )
+
 
 class TestDisableNormalizeEmbedding(CustomTestCase):
     """Pooler reads the flag from a published config, so these tests publish one."""

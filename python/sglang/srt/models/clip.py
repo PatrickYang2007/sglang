@@ -641,7 +641,9 @@ class CLIPModel(nn.Module):
             text_outputs = self.text_model(input_ids, position_ids=positions)
             pooled_output = self.pooler(text_outputs[0], forward_batch)
             return EmbeddingPoolerOutput(
-                embeddings=self.text_projection(pooled_output.embeddings)
+                embeddings=self.text_projection(
+                    pooled_output.embeddings.to(self.text_projection.weight.dtype)
+                )
             )
 
     def pad_input_ids(self, input_ids: array, image_inputs: MultimodalInputs) -> array:

@@ -246,6 +246,13 @@ def score_and_pool(
     )
 
 
+def _normalize_embeddings(tensor: torch.Tensor) -> torch.Tensor:
+    # Normalize fp16/bf16 in fp32 and keep fp32; casting back reintroduces rounding drift.
+    if tensor.dtype in (torch.float16, torch.bfloat16):
+        tensor = tensor.float()
+    return nn.functional.normalize(tensor, p=2, dim=-1)
+
+
 def _disable_normalize_embedding() -> bool:
     # Pooler is also built offline, before any server context is published.
     if not get_context().is_config_namespace_published("model"):
@@ -288,12 +295,9 @@ class Pooler(nn.Module):
 
         if self.normalize:
             if isinstance(pooled_data, list):
-                pooled_data = [
-                    nn.functional.normalize(tensor, p=2, dim=-1)
-                    for tensor in pooled_data
-                ]
+                pooled_data = [_normalize_embeddings(tensor) for tensor in pooled_data]
             else:
-                pooled_data = nn.functional.normalize(pooled_data, p=2, dim=-1)
+                pooled_data = _normalize_embeddings(pooled_data)
 
         return EmbeddingPoolerOutput(embeddings=pooled_data)
 
