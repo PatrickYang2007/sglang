@@ -134,6 +134,78 @@ class TestParallelToolCalls(unittest.TestCase):
             params2["filename"], "doc2", "Second tool filename should be doc2"
         )
 
+    def test_zero_arg_call_without_arguments_advances_to_next_call(self):
+        """A complete streamed tool call with missing or null arguments must emit '{}' and advance to later calls."""
+        tools = [
+            Tool(
+                type="function",
+                function=Function(
+                    name="get_time",
+                    description="Get current time",
+                    parameters={"type": "object", "properties": {}},
+                ),
+            ),
+            Tool(
+                type="function",
+                function=Function(
+                    name="get_weather",
+                    description="Get weather",
+                    parameters={
+                        "type": "object",
+                        "properties": {"city": {"type": "string"}},
+                    },
+                ),
+            ),
+        ]
+        cases = [
+            (
+                "omitted_arguments_multi_chunk",
+                [
+                    '[{"name": "get_time"}, ',
+                    '{"name": "get_weather", "arguments": {"city": "NYC"}}]',
+                ],
+            ),
+            (
+                "null_arguments_multi_chunk",
+                [
+                    '[{"name": "get_time", "arguments": null}, ',
+                    '{"name": "get_weather", "arguments": {"city": "NYC"}}]',
+                ],
+            ),
+            (
+                "omitted_arguments_single_chunk",
+                [
+                    '[{"name": "get_time"}, {"name": "get_weather", "arguments": {"city": "NYC"}}]'
+                ],
+            ),
+            (
+                "omitted_arguments_char_by_char",
+                list(
+                    '[{"name": "get_time"}, {"name": "get_weather", "arguments": {"city": "NYC"}}]'
+                ),
+            ),
+        ]
+        for label, chunks in cases:
+            with self.subTest(case=label):
+                detector = JsonArrayParser()
+                tool_calls = []
+                for chunk in chunks:
+                    result = detector.parse_streaming_increment(chunk, tools)
+                    self._accumulate_tool_calls(tool_calls, result)
+                    while detector._buffer and result.calls:
+                        result = detector.parse_streaming_increment("", tools)
+                        self._accumulate_tool_calls(tool_calls, result)
+
+                self.assertEqual(len(tool_calls), 2)
+                self.assertEqual(tool_calls[0]["name"], "get_time")
+                self.assertEqual(json.loads(tool_calls[0]["parameters"]), {})
+                self.assertEqual(tool_calls[1]["name"], "get_weather")
+                self.assertEqual(
+                    json.loads(tool_calls[1]["parameters"]), {"city": "NYC"}
+                )
+                self.assertEqual(detector.current_tool_id, 2)
+                self.assertFalse(detector.current_tool_name_sent)
+
 
 if __name__ == "__main__":
     unittest.main()
